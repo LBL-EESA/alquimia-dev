@@ -66,6 +66,8 @@ module PFLOTRANAlquimiaInterface_module
   use Material_Aux_module, only : material_auxvar_type
   use Transport_Constraint_module, only : tran_constraint_list_type
   use Transport_Constraint_RT_module, only : tran_constraint_coupler_rt_type
+  use Reaction_Sandbox_Base_class, only : reaction_sandbox_base_type
+  use Reaction_Sandbox_module, only : rxn_sandbox_list
 
   use PFLOTRAN_Constants_module
 #include "finclude/petscsys.h"
@@ -121,6 +123,9 @@ module PFLOTRANAlquimiaInterface_module
      type(material_auxvar_type), pointer :: material_auxvar
      type(tran_constraint_list_type), pointer :: transport_constraints
      class(tran_constraint_coupler_rt_type), pointer :: constraint_coupler 
+     ! Each engine stores its own list here and points the module-level list at it
+     ! on every entry so that multiple engines do not share (or destroy) each other's sandboxes.
+     class(reaction_sandbox_base_type), pointer :: rxn_sandbox_list
   end type PFLOTRANEngineState
 
 contains
@@ -202,6 +207,9 @@ subroutine Setup(input_filename, hands_off, pft_engine_state, sizes, &
   ! initialize chemistry
   !
   call InitializeTemperatureDependence(option, input)
+  ! Detach (do not destroy) any sandbox list owned by a previously set up
+  ! engine; RSandboxInit() destroys whatever the module-level list points to.
+  nullify(rxn_sandbox_list)
   call InitializePFLOTRANReactions(option, input, reaction)
 
   !
@@ -269,6 +277,7 @@ subroutine Setup(input_filename, hands_off, pft_engine_state, sizes, &
   engine_state%material_auxvar => material_auxvar
   engine_state%constraint_coupler => constraint_coupler
   engine_state%transport_constraints => transport_constraints
+  engine_state%rxn_sandbox_list => rxn_sandbox_list
 
   pft_engine_state = c_loc(engine_state)
 
@@ -316,6 +325,8 @@ subroutine Shutdown(pft_engine_state, status)
           status%message, kAlquimiaMaxStringLength)
      return
   end if
+
+  rxn_sandbox_list => engine_state%rxn_sandbox_list
 
   !TODO(geh): remove when TranConstraintAddToList() has been refactored
   !           with target instead of pointer
@@ -386,6 +397,8 @@ subroutine ProcessCondition(pft_engine_state, condition, properties, &
           status%message, kAlquimiaMaxStringLength)
      return
   end if
+
+  rxn_sandbox_list => engine_state%rxn_sandbox_list
 
   ! NOTE(bja): the data stored in alquimia's aux_data is uninitialized
   ! at this point, so don't want to copy it! (copy_auxdata = false)
@@ -519,6 +532,8 @@ subroutine ReactionStepOperatorSplit(pft_engine_state, &
      return
   end if
 
+  rxn_sandbox_list => engine_state%rxn_sandbox_list
+
   reaction => engine_state%reaction
   !write (*, '(a)') "F_PFLOTRANAlquimiaInterface::ReactionStepOperatorSplit() :"
 
@@ -642,6 +657,8 @@ subroutine GetAuxiliaryOutput( &
           status%message, kAlquimiaMaxStringLength)
      return
   end if
+
+  rxn_sandbox_list => engine_state%rxn_sandbox_list
 
   !write (*, '(a)') "PFLOTRANAlquimiaInterface::GetAuxiliaryOutput() :"
 
@@ -773,6 +790,8 @@ subroutine GetProblemMetaData(pft_engine_state, meta_data, status)
           status%message, kAlquimiaMaxStringLength)
      return
   end if
+
+  rxn_sandbox_list => engine_state%rxn_sandbox_list
 
   !
   ! copy primary indices and names
