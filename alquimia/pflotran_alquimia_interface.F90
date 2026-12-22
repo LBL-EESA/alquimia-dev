@@ -485,7 +485,7 @@ subroutine ReactionStepOperatorSplit(pft_engine_state, &
   use AlquimiaContainers_module
 
   ! pflotran
-  use Reaction_module, only : RStep, RUpdateKineticState, RTAuxVarCompute
+  use Reaction_module, only : RStep, RTAuxVarCompute
   use Reaction_Mineral_module, only : MineralUpdateSpecSurfaceArea
 
   implicit none
@@ -508,7 +508,6 @@ subroutine ReactionStepOperatorSplit(pft_engine_state, &
   PetscInt :: num_sub_steps, num_newton_iterations, num_kinetic_state_updates
   PetscInt, parameter :: phase_index = 1
   logical, parameter :: copy_auxdata = .true.
-  PetscBool :: kinetic_state_updated
   class(reaction_rt_type), pointer :: reaction
 
   call c_f_pointer(pft_engine_state, engine_state)
@@ -556,9 +555,9 @@ subroutine ReactionStepOperatorSplit(pft_engine_state, &
 
   if (ierror /= 1) then
 
-     call RUpdateKineticState(engine_state%rt_auxvar, &
-          engine_state%global_auxvar, engine_state%material_auxvar, &
-          engine_state%reaction, kinetic_state_updated, engine_state%option)
+     ! RStep() should already call RUpdateKineticState() in modern PFLOTRAN
+     ! versions (>5.0). RUpdateKineticState() here would apply changes to 
+     ! mineral volume fractions twice.
 
      if (reaction%update_mineral_surface_area) then
         porosity0 = 1.0
